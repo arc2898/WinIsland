@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    A complete example of a WinIsland plugin: one module that shows how long Windows has been running.
+
+    Build and install it with:
+        dotnet build WinIsland.SamplePlugin -c Release -p:InstallPlugin=true
+    then restart WinIsland and switch the "Uptime" module on in Settings > Modules.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>UptimePlugin</AssemblyName>
+    <RootNamespace>WinIsland.SamplePlugin</RootNamespace>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The contract comes from the host at runtime: never ship your own copy of WinIsland.Core. -->
+    <ProjectReference Include="..\WinIsland.Core\WinIsland.Core.csproj">
+      <Private>false</Private>
+      <ExcludeAssets>runtime</ExcludeAssets>
+    </ProjectReference>
+  </ItemGroup>
+
+  <Target Name="InstallPlugin" AfterTargets="Build" Condition="'$(InstallPlugin)' == 'true'">
+    <ItemGroup>
+      <PluginFile Include="$(OutDir)UptimePlugin.dll;$(OutDir)UptimePlugin.pdb;$(OutDir)UptimePlugin.deps.json" />
+    </ItemGroup>
+    <Copy SourceFiles="@(PluginFile)" DestinationFolder="$(APPDATA)\WinIsland\plugins\UptimePlugin" />
+    <Message Importance="high" Text="Installed to $(APPDATA)\WinIsland\plugins\UptimePlugin. Restart WinIsland." />
+  </Target>
+
+</Project>

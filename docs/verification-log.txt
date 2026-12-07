@@ -1,0 +1,411 @@
+=== 1. Core: real build with the shipped csproj (net8.0, 0 packages)
+    0 Warning(s)     1 Error(s) 
+=== 2. Harness: Core + Services (non-WinRT) + pure module logic, compiled for real, tests run on the real runtime
+Build succeeded. 
+109 passed, 0 failed, 0 skipped
+=== 3. Full solution (all 5 shipped projects + tests + sample plugin) compiled against API stubs; whole test suite run
+expanded 59 observable properties and 12 commands
+Build succeeded.
+WinIsland.App/Views/IslandWindow.xaml.cs(22,70): warning CS8605: Unboxing a possibly null value.
+Build succeeded.
+151 passed, 0 failed, 0 skipped
+=== 4. Dependency-injection graph validated by Microsoft's container (ValidateOnBuild)
+Build succeeded.
+registered descriptors: 33
+ValidateOnBuild: every registered service can be constructed from the registered dependencies
+modules registered: ClockModule, ResourcesModule, MusicModule, TodoModule
+=== 5. Roslyn syntax check, every .cs file
+parsed 79 C# files (7302 lines): 0 syntax error(s)
+=== 6. XAML cross-checks
+checked 6 XAML files: 82 bindings, 3 event handlers, 6 named-element uses
+XAML cross-checks: all clear
+=== 7. Plugin loader against real plugin assemblies
+  fail: WinIsland.Services.Plugins.PluginLoader[0] Plugin 'Broken' failed to load and was skipped System.BadImageFormatException: Bad IL format. The format of the file '/home/claude/plugcheck/plugins/Broken/Broken.dll' is invalid.    at System.Runtime.Loader.AssemblyLoadContext.LoadFromPath(IntPtr ptrNativeAssemblyBinder, String ilPath, String niPath, ObjectHandleOnStack retAssembly)    at System.Runtime.Loader.AssemblyLoadContext.LoadFromAssemblyPath(String assemblyPath)    at WinIsland.Services.Plugins.PluginLoader.LoadOne(String path) in /home/claude/WinIsland/WinIsland.Services/Plugins/PluginLoader.cs:line 58    at WinIsland.Services.Plugins.PluginLoader.LoadAll(String directory) in /home/claude/WinIsland/WinIsland.Services/Plugins/PluginLoader.cs:line 43
+  warn: WinIsland.Services.Plugins.PluginLoader[0] Plugin folder 'Empty' has no Empty.dll; skipped
+  warn: WinIsland.Services.Plugins.PluginLoader[0] Plugin type HelloPlugin.NeedsArgs needs a public parameterless constructor; skipped
+  modules loaded: 1
+    id=hello name='Hello plugin' order=900 view='hello from the plugin'
+    assignable to IIslandModule=True, derives ModuleBase=True
+    plugin ALC='HelloPlugin', contract ALC='Default'
+  missing folder -> 0 modules
+=== 1 (re-run). Core: real build with the shipped csproj (NuGet audit disabled on the command line: nuget.org is unreachable here)
+Build succeeded.     0 Warning(s)     0 Error(s) 
+=== 7 (re-run). plugin loader exit code
+  exit code: 0
+=== 8. FIRST REAL WINDOWS BUILD. Not produced in the sandbox: this is the project owner's own `./build.ps1` output (Windows, .NET 8 SDK, real WPF/WinRT/Win32 references)
+restore: ok (one CommunityToolkit.Mvvm download timed out after 60 s and NuGet retried it)
+WinIsland.Core      -> built   WinIsland.Core\bin\Release\net8.0\WinIsland.Core.dll
+WinIsland.Data      -> built   WinIsland.Data\bin\Release\net8.0\WinIsland.Data.dll
+WinIsland.Services  -> built   WinIsland.Services\bin\Release\net8.0-windows10.0.22621.0\WinIsland.Services.dll
+UptimePlugin        -> built   WinIsland.SamplePlugin\bin\Release\net8.0-windows\UptimePlugin.dll
+WinIsland.Modules   -> built   WinIsland.Modules\bin\Release\net8.0-windows10.0.22621.0\WinIsland.Modules.dll
+WinIsland.App       -> built   WinIsland.App\bin\Release\net8.0-windows10.0.22621.0\WinIsland.dll
+WinIsland.Tests     -> FAILED  23 error(s), 6 warning(s), all in test code (29 unique diagnostics)
+  20 x CS0103  name 'File' / 'Path' / 'Directory' does not exist in the current context
+   3 x CS0246  type 'IOException' could not be found
+      errors by file: SettingsServiceTests.cs 15, TodoRepositoryTests.cs 5, CoreTests.cs 2, Support/Fakes.cs 1
+   3 x xUnit2017  Assert.True/False(collection.Contains(..))           ViewModelTests.cs 221, 222, 226
+   2 x xUnit2013  Assert.Equal(1, collection.Count)                    ViewModelTests.cs 348, ShellServiceTests.cs 113
+   1 x xUnit2012  Assert.False(collection.Any(..))                     TodoRepositoryTests.cs 45
+  production projects: 0 errors, 0 warnings
+  build.ps1 stopped at "dotnet build WinIsland.sln -c Release" (exit code 1); the test and publish steps were not reached
+=== 9. Fix applied (this revision). NOT recompiled: the sandbox cannot restore NuGet or the Windows Desktop targeting pack (egress policy answers 403 for api.nuget.org and builds.dotnet.microsoft.com)
+cause of the 23 errors: the WPF SDK removes System.IO and System.Net.Http from the implicit usings; the Linux harness used a plain net8.0 project, which keeps them
+change: `using System.IO;` in CoreTests.cs, SettingsServiceTests.cs, TodoRepositoryTests.cs, Support/Fakes.cs
+change: 6 assertions rewritten (Assert.Contains / DoesNotContain / Single) in ViewModelTests.cs, TodoRepositoryTests.cs, ShellServiceTests.cs
+change: ModuleBaseTests.Activating_twice_never_runs_two_loops polls (Wait.Until) before its 100 ms negative wait instead of relying on the sleep
+check: diff against the previously delivered tree = 7 test files, README.md, docs/ ; no production file
+check: syntax parse of all C# files, tree-sitter C# grammar: before 79 files / 7302 lines / 0 errors ; after 79 files / 7307 lines / 0 errors ; control file with one missing ')' is flagged
+=== 10. SECOND REAL-WORLD RESULT. Reported by the project owner, not produced in the sandbox
+build and install: reported as successful
+run: the island (the pill) never appeared, whichever settings were tried
+logs: not seen
+=== 11. Diagnosis by reading the code (no Windows, no WPF in the sandbox): two defects
+defect 1  WinIsland.App/Views/IslandWindow.xaml.cs, Tween(): every DoubleAnimationUsingKeyFrames was created with BeginTime = delay, where delay is a TimeSpan? that is null when no delay is wanted
+          Microsoft, Timeline.BeginTime: "a null value means the timeline never plays. The default value is zero."
+          effect: ApplyState sets Island.Opacity = 0, calls Show(), then relies on an opacity animation to reach 1; the animation never starts, so the shown window stays transparent
+          every route that shows the island passes through ApplyState; only the "Animations off" branch (values assigned directly) avoids it  [conclusion from reading, not run]
+defect 2  WinIsland.Modules/Clock/ClockView.xaml: FontWeight="SemiLight"
+          Microsoft, FontWeights: Thin, ExtraLight, UltraLight, Light, Normal, Regular, Medium, DemiBold, SemiBold, Bold, ExtraBold, UltraBold, Black, Heavy, ExtraBlack, UltraBlack (no SemiLight)
+          effect: XamlParseException when ClockView is created; IslandViewModel.BuildPage catches it, logs "Module clock failed to create its view", the first page reads "Clock failed to load"
+other animations in the tree: ModuleHost.Slide uses new DoubleAnimation(to, duration) (BeginTime defaults to zero): fine
+=== 12. Changes in this revision. NOT compiled, NOT run
+IslandAnimation.EaseTo (new file): single place that builds the animation, null delay -> TimeSpan.Zero, KeySpline frozen
+IslandAnimationTests (new, 3 tests): missing delay -> BeginTime is zero, delay is kept, ends exactly on the target
+IslandWindow: Apply(state, animate) + EnsureSettled() backstop 0.6 s after each animated transition; takes ILogger<IslandWindow>; Describe()
+IslandController: log lines (ready, placed, state changes, fullscreen suppression, edge ignored) and a probe that logs what Windows reports for the window after the first 8 transitions
+WindowNative.Describe(hwnd): IsWindowVisible, GetWindowRect, extended style
+App: start-up banner in the log; tray item "Open log folder"
+ClockView.xaml: SemiLight -> Light
+tools/xamlvalues.py (new) and a step for it in .github/workflows/build.yml
+=== 13. Static checks on this revision
+tree-sitter C# grammar, all .cs files: 81 files / 7508 lines / 0 syntax errors   (previous delivery: 79 / 7307 / 0)
+tools/xamlvalues.py, all .xaml files: 7 files, 0 value problems
+tools/xamlvalues.py on a control file with 10 deliberate bad values (incl. SemiLight): 10 problems reported
+second read of App.xaml, IslandWindow.xaml, ClockView.xaml, ResourcesView.xaml, MusicView.xaml, TodoView.xaml, SettingsWindow.xaml for run-time-only problems: none found
+diff against the previously delivered zip: App.xaml.cs, IslandController.cs, IslandWindow.xaml.cs, WindowNative.cs, ClockView.xaml changed; IslandAnimation.cs and IslandAnimationTests.cs added (docs, tools and the CI workflow aside)
+=== 14. Installer: the real Inno Setup compiler 6.3.1 (npm 'innosetup-compiler', under Wine 9.0) compiled installer/WinIsland.iss through installer/build-setup.ps1 (PowerShell 7.4.6 on Linux, -SkipPublish); the resulting setup file and uninstaller were then run under Wine against a stand-in for WinIsland.exe (a 54-line C program: same mutex/event names, --quit, one-shot request, logs what it does). Full scripted suite, output verbatim:
+
+=== 0. Build the setup file with installer/build-setup.ps1 (PowerShell 7.4.6), real Inno Setup compiler under Wine
+Successful compile (0.922 sec). Resulting Setup program filename is:
+Installer: <scratchpad>/bs-test/repo/artifacts/WinIsland-Setup-1.0.0.exe (1.7 MB; it contains the stand-in program, not the real WinIsland.exe)
+SHA-256:   C3A7BCB2839C40D90952A85A7439C7D1F1E156CB91FF4CB419473E4B152676D2
+  PASS  setup file was produced
+
+=== A. fresh silent install, tasks startup + desktopicon
+  PASS  exit code 0
+  PASS  WinIsland.exe installed under %LOCALAPPDATA%\Programs\WinIsland
+  PASS  unins000.exe installed
+  PASS  payload sub-folder installed
+  PASS  pdb files excluded
+  PASS  Start menu: WinIsland link
+  PASS  Start menu: Uninstall WinIsland link
+  PASS  desktop shortcut created
+  PASS  Run value present
+  PASS  Run value is the quoted install path
+  PASS  one-shot request EnableStartWithWindows present
+  PASS  Installed-apps (uninstall) key present
+  PASS  uninstall key: DisplayVersion 1.0.0
+  PASS  uninstall key: Publisher ARC
+  PASS  a fresh silent install does not launch the app
+  -- the app starts for the first time:
+  PASS  app consumed the request (stub log)
+  PASS  request value deleted by the app
+
+=== B. silent upgrade while WinIsland is running (it understands --quit)
+  PASS  precondition: exactly one copy running
+  PASS  exit code 0
+  PASS  setup asked the app to quit
+  PASS  app received the quit request and exited cleanly
+  PASS  no taskkill was needed
+  PASS  files are in place after the upgrade
+  PASS  app was started again after the silent upgrade (exactly one copy)
+  PASS  request written again for the ticked task (and consumed again)
+
+=== C. silent upgrade while the app IGNORES --quit (stuck): setup has to end it
+  PASS  precondition: stuck copy running
+  PASS  exit code 0
+  PASS  setup asked first
+  PASS  app ignored the request (stub log)
+  PASS  setup then ended it with taskkill
+  PASS  the first taskkill carried the account filter
+  PASS  install went through
+  PASS  app was started again (exactly one copy)
+
+=== C2. first install while a copy from ANOTHER folder (zip / MSIX build) is running; nothing installed yet
+  PASS  precondition: foreign copy running
+  PASS  exit code 0
+  PASS  no --quit attempt (the installed exe does not exist yet)
+  PASS  the foreign copy never received a quit request
+  PASS  setup ended it with taskkill
+  PASS  install went through
+  PASS  the installed copy was started (exactly one copy)
+
+=== H. a 'copy' that holds the mutex but cannot be asked or ended (not named WinIsland.exe)
+  PASS  exit code 7 (cannot prepare to install)
+  PASS  log says WinIsland is still running and could not be closed
+  PASS  nothing was installed
+  PASS  no Run value written
+  PASS  no uninstall key written
+
+=== D. silent uninstall while the app runs; settings, to-do list and logs must stay
+  PASS  precondition: exactly one copy running
+  PASS  exit code 0
+  PASS  uninstaller asked the running app to quit
+  PASS  app no longer running
+  PASS  install folder removed
+  PASS  the Programs folder setup created is removed too
+  PASS  Start menu group removed
+  PASS  desktop shortcut removed
+  PASS  Run value removed
+  PASS  HKCU\Software\WinIsland removed
+  PASS  uninstall key removed
+  PASS  settings.json kept
+  PASS  plugins kept
+  PASS  todo.db kept
+  PASS  logs kept
+
+=== E. install without the startup task, the app writes its own Run value later; silent uninstall with /PURGE
+  PASS  no Run value from setup (task not selected)
+  PASS  no request value (task not selected)
+  PASS  exit code 0
+  PASS  Run value written by the app itself removed
+  PASS  %APPDATA%\WinIsland deleted
+  PASS  %LOCALAPPDATA%\WinIsland deleted
+  PASS  install folder removed
+  PASS  desktop shortcut removed
+  PASS  uninstall key removed
+
+=== F. interactive wizard (virtual display, scripted clicks)
+  PASS  wizard window 'Setup - WinIsland' is on screen
+  PASS  files installed by the wizard
+  PASS  wizard default tasks: startup on
+  PASS  wizard default tasks: desktop shortcut off
+  PASS  Launch WinIsland (finish page) started the app
+  PASS  setup process has exited
+
+=== G. interactive uninstall: the 'delete your data?' question defaults to No
+  PASS  log: the user's answer was No (default button)
+  PASS  program files removed
+  PASS  settings.json kept after answering No
+  PASS  todo.db kept after answering No
+  PASS  Run value removed
+  PASS  the app was closed by the uninstaller
+
+RESULT: 82 checks passed, 0 failed
+note: the first run of this suite reported 78 passed / 4 failed. All four were in scenario E and were the script reading the result before the uninstaller's temporary second copy (_unins.tmp, it hands over to it and returns early) had finished; the script now waits for it. No installer change was made for this.
+=== 15. Interactive wizard and uninstall, by hand with screenshots on a virtual screen (Xvfb): every page rendered and was read; the finish page text reads 'Move the pointer to the top edge of the screen to open the island, or press Ctrl+Alt+I' (matches AppSettings.GlobalHotkey); the uninstall data question has No pre-selected and Enter logged 'User chose No.'
+=== 16. PowerShell parser (7.4.6), the three scripts; plus the messages build-setup.ps1 gives when something is missing
+build.ps1 : 0 parse errors
+installer/build-msix.ps1 : 0 parse errors
+installer/build-setup.ps1 : 0 parse errors
+build-setup.ps1 -Iscc /nonexistent/ISCC.exe        -> ISCC.exe was not found at '/nonexistent/ISCC.exe'.
+build-setup.ps1 (no compiler anywhere)             -> ISCC.exe (the Inno Setup compiler, version 6.3 or newer) was not found. Install it with 'winget install JRSoftware.InnoSetup' or from https://jrsoftware.org/isdl.php, or pass its location with -Iscc.
+build-setup.ps1 -SkipPublish (no payload)          -> There is no published WinIsland.exe in '<scratchpad>/bs-test/repo/artifacts/setup-payload'. Run this script without -SkipPublish.
+build-setup.ps1 (no <Version> in props)            -> Directory.Build.props has no usable <Version> (found ''); expected something like 1.0.0.
+build-setup.ps1 with <Version>2.0</Version>        -> /DAppVersion=2.0 /DAppVersion4=2.0.0.0 ... artifacts/WinIsland-Setup-2.0.exe
+=== 17. SingleInstance.cs + SingleInstanceTests.cs run on Linux (.NET 8). .NET on Unix throws PlatformNotSupportedException for NAMED EventWaitHandle, so the run uses an in-process stand-in for the named events (the class under test is the real file)
+  PASS  Only_the_first_copy_is_first (9 ms)
+  PASS  A_second_copy_wakes_the_first (2 ms)
+  PASS  A_quit_request_reaches_the_first_copy_and_is_not_mistaken_for_a_second_start (2 ms)
+  PASS  Asking_nothing_to_quit_is_harmless (5 ms)
+4 passed, 0 failed
+mutation 'quit index wrong' (if (which == 1) -> 5): A_quit_request_reaches_the_first_copy... FAILS (3 passed, 1 failed)
+mutation 'quit never sent' (SignalQuit returns false):  A_quit_request_reaches_the_first_copy... FAILS (3 passed, 1 failed)
+mutation 'activation ignored' (onActivate not called):  A_second_copy_wakes_the_first FAILS (3 passed, 1 failed)
+=== 18. Real C# compiler, net8.0, the four BCL-only files of this revision (SingleInstance.cs, InstallerRequest.cs, SingleInstanceTests.cs, InstallerRequestTests.cs; tests against a minimal xUnit stub)
+Build succeeded.   0 Error(s)   (1 warning, in the stub: CS8777 in Stub.cs; none in the product or test files)
+not compiled: App.xaml.cs (WPF), the rest of the solution (no NuGet, no Windows Desktop targeting pack in the sandbox)
+=== 19. Static checks on this revision
+tree-sitter C# grammar, all .cs files: 84 files / 7711 lines / 0 syntax errors   (previous delivery: 81 / 7508 / 0); a deliberately broken file is flagged
+tools/xamlvalues.py, all .xaml files: 7 files, 0 value problems
+test cases: 140 [Fact] + 27 [InlineData] rows = 167   (previous delivery: 159; +4 SingleInstanceTests, +4 InstallerRequestTests)
+diff against the previously delivered zip: changed App.xaml.cs, SingleInstance.cs, WinIsland.App.csproj, README.md, docs/ARCHITECTURE.md, docs/SETTINGS.md, docs/VERIFICATION.md, docs/verification-log.txt; added InstallerRequest.cs, InstallerRequestTests.cs, SingleInstanceTests.cs, installer/WinIsland.iss, installer/build-setup.ps1, installer/README.md
+=== 20. ROUND 4 (the top bar, phase 1). Everything below was run on the exact tree that went into WinIsland-source.zip. No Windows, no WPF, no NuGet: see docs/VERIFICATION.md, Round 4
+--- static checks and the compile rig against hand-written stand-ins (WPF, WinRT, Serilog, SQLite, MVVM Toolkit; the toolkit's generated members emulated by a script), raw output:
+=== tree-sitter C# grammar, all .cs files (a deliberately broken file is flagged: shown in an earlier round)
+parsed 105 C# files (11488 lines): 0 file(s) with syntax errors
+
+=== tools/xamlvalues.py, all .xaml files
+checked 8 file(s): 0 value problem(s)
+
+=== tools/bindingcheck.py
+WinIsland.App/Views/IslandWindow.xaml: 4 binding(s) checked against IslandViewModel, 0 problem(s)
+WinIsland.App/Views/TopBarWindow.xaml: 17 binding(s) checked against TopBarViewModel, 0 problem(s)
+WinIsland.App/Views/SettingsWindow.xaml: 60 binding(s) checked against SettingsViewModel / ModuleToggle, 0 problem(s)
+WinIsland.Modules/Clock/ClockView.xaml: 4 binding(s) checked against ClockViewModel, 0 problem(s)
+WinIsland.Modules/Music/MusicView.xaml: 17 binding(s) checked against MusicViewModel, 0 problem(s)
+WinIsland.Modules/Resources/ResourcesView.xaml: 13 binding(s) checked against ResourcesViewModel, 0 problem(s)
+WinIsland.Modules/Todo/TodoView.xaml: 9 binding(s) checked against TodoViewModel / TodoItemViewModel, 0 problem(s)
+0 binding problem(s)
+
+=== tools/xamlrefs.py
+WinIsland.App/App.xaml: 0 problem(s)
+WinIsland.App/Views/IslandWindow.xaml: 0 problem(s)
+WinIsland.App/Views/SettingsWindow.xaml: 0 problem(s)
+WinIsland.App/Views/TopBarWindow.xaml: 0 problem(s)
+WinIsland.Modules/Clock/ClockView.xaml: 0 problem(s)
+WinIsland.Modules/Music/MusicView.xaml: 0 problem(s)
+WinIsland.Modules/Resources/ResourcesView.xaml: 0 problem(s)
+WinIsland.Modules/Todo/TodoView.xaml: 0 problem(s)
+0 reference problem(s) in 8 file(s)
+
+=== compile rig (stand-ins): all five production projects + DI validation
+prepared 44 files in /tmp/claude-0/-home-claude/fc021c5f-51ea-52b2-adca-9ed95d895927/scratchpad/wpfcheck/gen
+    0 Warning(s)
+    0 Error(s)
+DI graph OK: 40 registrations validated (constructors satisfiable, no cycles, no scope violations)
+  registered TopBarController
+  registered IslandController
+  registered IslandViewModel
+  registered IMediaSessionService
+  registered ISettingsService
+  registered SettingsEffects
+  registered ITopBarPlacement
+  registered ISystemStatsService
+  registered TopBarWindow
+  registered TopBarViewModel
+
+=== 21. Round 4: tests that could run here, raw output
+=== pure tests (xrun: Core + Windows-free Services + pure module logic, real .NET 8 runtime, stand-in xUnit runner)
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:02.31
+248 passed, 0 failed, 0 skipped, 248 total (1.0 s)
+
+=== view-model tests (vmrun: settings, island, music and top bar view models on the stand-ins)
+ 0. PASS  unmutated baseline (must PASS)  74 passed, 0 failed, 0 skipped, 74 total (0.3 s)
+caught 0, missed 0, broken mutants 0, skipped 0
+test accounting: 338 test cases in WinIsland.Tests (238 [Fact] + 100 [InlineData] rows): 248 ran in the pure rig (CoreTests, SettingsServiceTests, ShellServiceTests, ModuleBaseTests, ModulePureTests, TopBarCoreTests), 74 in the view-model rig (ViewModelTests, ModuleTests, TopBarViewModelTests), 16 in neither (InstallerRequestTests 4, IslandAnimationTests 3, SingleInstanceTests 4, TodoRepositoryTests 5). None has run under real xUnit.
+
+=== 22. Round 4: deliberate bugs in the pure logic (WinIsland.Core, SystemStatsService, TopBarPlacementHolder), one at a time in a copy of the tree, pure test rig (mut/mutate.py). KILLED = at least one test failed
+fit-continue-instead-of-break: KILLED 247 passed, 1 failed, 0 skipped, 248 total (1.1 s) :: FAIL TopBarGeometryTests.The_shown_items_are_always_a_prefix_of_the_priority_order_never_a_gap_toothed_pick
+fit-ignores-priority: KILLED 247 passed, 1 failed, 0 skipped, 248 total (1.1 s) :: FAIL TopBarGeometryTests.Priority_decides_not_the_position
+barheight-truncates: KILLED 247 passed, 1 failed, 0 skipped, 248 total (1.3 s) :: FAIL TopBarGeometryTests.The_bar_is_as_thick_as_its_height_at_the_monitors_dpi(43, 120, 54)
+approve-keeps-queried-bottom: KILLED 247 passed, 1 failed, 0 skipped, 248 total (1.1 s) :: FAIL TopBarGeometryTests.The_approved_bar_keeps_its_thickness_whatever_windows_returns
+island-not-centred: KILLED 246 passed, 2 failed, 0 skipped, 248 total (1.2 s) :: FAIL TopBarGeometryTests.The_island_window_is_centred_on_the_bar_just_below_its_top_edge; FAIL TopBarGeometryTests.An_island_window_wider_than_the_bar_still_has_its_middle_on_the_bars_middle
+layout-no-scale-division: KILLED 244 passed, 4 failed, 0 skipped, 248 total (1.1 s) :: FAIL IslandLayoutTests.The_pill_looks_the_same_height_on_screen_at_every_widget_scale(1.25); FAIL IslandLayoutTests.The_pill_looks_the_same_height_on_screen_at_every_widget_scale(1.5); FAIL IslandLayoutTests.The_pill_looks_the_same_height_on_screen_at_every_widget_scale(2)
+settings-no-height-clamp: KILLED 244 passed, 4 failed, 0 skipped, 248 total (1.0 s) :: FAIL TopBarSettingsFileTests.Hand_edited_bar_values_are_read_and_clamped; FAIL TopBarSettingsTests.Normalized_keeps_the_bar_height_in_its_range(-5, 28); FAIL TopBarSettingsTests.Normalized_keeps_the_bar_height_in_its_range(10, 28)
+settings-nan-opacity: KILLED 247 passed, 1 failed, 0 skipped, 248 total (1.1 s) :: FAIL TopBarSettingsTests.Normalized_keeps_the_bar_opacity_in_its_range(NaN, 0.6)
+icon-no-opaque-rule: KILLED 247 passed, 1 failed, 0 skipped, 248 total (1.0 s) :: FAIL IconPixelMathTests.A_bitmap_with_colour_but_no_alpha_anywhere_becomes_opaque_not_invisible
+icon-always-premultiply: KILLED 247 passed, 1 failed, 0 skipped, 248 total (1.0 s) :: FAIL IconPixelMathTests.Data_that_is_already_premultiplied_is_kept
+stats-publishes-baseline: KILLED 242 passed, 6 failed, 0 skipped, 248 total (1.1 s) :: FAIL SystemStatsServiceTests.The_first_reading_is_only_the_baseline_and_the_second_is_published; FAIL SystemStatsServiceTests.After_that_there_is_one_reading_a_second; FAIL SystemStatsServiceTests.A_restart_takes_a_new_baseline_before_it_publishes_again
+stats-no-busy-guard: KILLED 247 passed, 1 failed, 0 skipped, 248 total (1.0 s) :: FAIL SystemStatsServiceTests.A_slow_reading_is_never_overlapped_by_the_next_tick
+stats-no-generation-check: KILLED 247 passed, 1 failed, 0 skipped, 248 total (1.1 s) :: FAIL SystemStatsServiceTests.A_reading_that_finishes_after_a_restart_is_thrown_away_too
+stats-no-reset: KILLED 246 passed, 2 failed, 0 skipped, 248 total (1.1 s) :: FAIL SystemStatsServiceTests.The_sampler_is_reset_when_a_run_begins_so_its_rates_start_from_a_fresh_baseline; FAIL SystemStatsServiceTests.A_restart_takes_a_new_baseline_before_it_publishes_again
+stats-stop-keeps-latest: KILLED 247 passed, 1 failed, 0 skipped, 248 total (1.0 s) :: FAIL SystemStatsServiceTests.Stopping_ends_the_readings_and_forgets_the_last_one
+stats-double-start-two-timers: KILLED 247 passed, 1 failed, 0 skipped, 248 total (1.0 s) :: FAIL SystemStatsServiceTests.Starting_twice_runs_one_timer
+holder-always-notifies: KILLED 246 passed, 2 failed, 0 skipped, 248 total (1.1 s) :: FAIL TopBarPlacementHolderTests.Publishing_the_same_place_again_is_not_news; FAIL TopBarPlacementHolderTests.A_moved_bar_a_new_monitor_and_no_bar_are_all_news
+format-percent-no-clamp: KILLED 246 passed, 2 failed, 0 skipped, 248 total (1.0 s) :: FAIL TopBarFormatTests.Percentages_are_whole_numbers_between_0_and_100(150, 100%); FAIL TopBarFormatTests.Percentages_are_whole_numbers_between_0_and_100(-5, 0%)
+format-subtitle-no-app: KILLED 247 passed, 1 failed, 0 skipped, 248 total (1.0 s) :: FAIL TopBarFormatTests.The_second_line_is_the_artist_else_the_app_else_the_album
+procname-keeps-exe: KILLED 243 passed, 5 failed, 0 skipped, 248 total (1.1 s) :: FAIL MediaSourceTests.The_process_name_is_taken_from_the_app_id(Spotify.exe, Spotify); FAIL MediaSourceTests.The_process_name_is_taken_from_the_app_id(spotify.EXE, spotify); FAIL MediaSourceTests.The_process_name_is_taken_from_the_app_id(C:\Program Files\VideoLAN\VLC\vlc.exe, vlc)
+procname-keeps-path: KILLED 245 passed, 3 failed, 0 skipped, 248 total (1.1 s) :: FAIL MediaSourceTests.The_process_name_is_taken_from_the_app_id(C:\Program Files\VideoLAN\VLC\vlc.exe, vlc); FAIL MediaSourceTests.The_process_name_is_taken_from_the_app_id(C:/Apps/foo.exe, foo); FAIL MediaSourceTests.Nothing_usable_gives_null(C:\Apps\)
+stacking-lost-keeps-report: KILLED 247 passed, 1 failed, 0 skipped, 248 total (1.1 s) :: FAIL TopBarStackingTests.A_report_from_a_registration_that_is_gone_is_forgotten_but_the_trackers_check_still_counts
+stacking-ignores-setting: KILLED 245 passed, 3 failed, 0 skipped, 248 total (1.1 s) :: FAIL TopBarStackingTests.The_bar_steps_back_only_when_the_setting_is_on_and_either_source_reports_a_fullscreen_app(False, True, False, False); FAIL TopBarStackingTests.The_bar_steps_back_only_when_the_setting_is_on_and_either_source_reports_a_fullscreen_app(False, False, True, False); FAIL TopBarStackingTests.The_bar_steps_back_only_when_the_setting_is_on_and_either_source_reports_a_fullscreen_app(False, True, True, False)
+stacking-ignores-tracker: KILLED 246 passed, 2 failed, 0 skipped, 248 total (1.0 s) :: FAIL TopBarStackingTests.The_bar_steps_back_only_when_the_setting_is_on_and_either_source_reports_a_fullscreen_app(True, False, True, True); FAIL TopBarStackingTests.A_report_from_a_registration_that_is_gone_is_forgotten_but_the_trackers_check_still_counts
+stacking-ignores-shell: KILLED 246 passed, 2 failed, 0 skipped, 248 total (1.0 s) :: FAIL TopBarStackingTests.The_bar_steps_back_only_when_the_setting_is_on_and_either_source_reports_a_fullscreen_app(True, True, False, True); FAIL TopBarStackingTests.The_shells_latest_report_stands_until_it_says_otherwise
+stacking-report-is-sticky: KILLED 247 passed, 1 failed, 0 skipped, 248 total (1.1 s) :: FAIL TopBarStackingTests.The_shells_latest_report_stands_until_it_says_otherwise
+26 of 26 killed, 0 survived
+
+=== 23. Round 4: deliberate bugs in the view models (TopBarViewModel, SettingsViewModel, IslandViewModel, MusicViewModel, MusicImages), view-model rig (vmrun/vmmutants.py). The same 53 had been run once before the stacking class, the controller changes and the two test-helper guards were added: 53 of 53 then as well (that run found the one test that passed for the wrong reason, #34 below, which was fixed before this run)
+ 1. CAUGHT  start does not follow the media session  [8 failing: TopBarViewModelTests.Starting_follows_each_source_once_and_stopping_lets_go_of_all_of_them]
+ 2. CAUGHT  start does not follow the settings  [7 failing: TopBarViewModelTests.Starting_follows_each_source_once_and_stopping_lets_go_of_all_of_them]
+ 3. CAUGHT  start does not follow the stats  [4 failing: TopBarViewModelTests.Starting_follows_each_source_once_and_stopping_lets_go_of_all_of_them]
+ 4. CAUGHT  stop forgets the stats  [3 failing: TopBarViewModelTests.Starting_follows_each_source_once_and_stopping_lets_go_of_all_of_them]
+ 5. CAUGHT  stop forgets the media session  [3 failing: TopBarViewModelTests.Starting_follows_each_source_once_and_stopping_lets_go_of_all_of_them]
+ 6. CAUGHT  stop forgets the settings  [3 failing: TopBarViewModelTests.Starting_follows_each_source_once_and_stopping_lets_go_of_all_of_them]
+ 7. CAUGHT  stop does not dispose the clock timer  [3 failing: TopBarViewModelTests.Starting_follows_each_source_once_and_stopping_lets_go_of_all_of_them]
+ 8. CAUGHT  a second start subscribes again  [1 failing: TopBarViewModelTests.Starting_follows_each_source_once_and_stopping_lets_go_of_all_of_them]
+ 9. CAUGHT  start ignores the latest stats  [2 failing: TopBarViewModelTests.It_shows_what_is_already_known_the_moment_it_starts]
+10. CAUGHT  clock timer stored after it started (the race)  [1 failing: TopBarViewModelTests.The_clock_keeps_running_when_its_first_tick_comes_before_Start_has_st]
+11. CAUGHT  clock tick never re-arms the timer  [2 failing: TopBarViewModelTests.The_clock_moves_on_just_after_every_full_second_and_keeps_going]
+12. CAUGHT  clock ticks before the second turns over  [2 failing: TopBarViewModelTests.The_clock_moves_on_just_after_every_full_second_and_keeps_going]
+13. CAUGHT  late tick after stop is not ignored  [1 failing: TopBarViewModelTests.A_tick_that_was_already_on_its_way_when_the_bar_stopped_does_nothing]
+14. CAUGHT  clock shows UTC instead of local time  [1 failing: TopBarViewModelTests.The_clock_and_the_date_use_the_local_time_zone]
+15. CAUGHT  date taken from UTC  [1 failing: TopBarViewModelTests.The_clock_and_the_date_use_the_local_time_zone]
+16. CAUGHT  12-hour suffix dropped  [1 failing: TopBarViewModelTests.The_clock_follows_the_hour_format_and_the_seconds_setting_at_once]
+17. CAUGHT  settings change does not refresh the clock  [3 failing: TopBarViewModelTests.It_shows_what_is_already_known_the_moment_it_starts]
+18. CAUGHT  clock part ignores its setting  [2 failing: TopBarViewModelTests.The_settings_decide_which_parts_are_shown_and_apply_at_once]
+19. CAUGHT  stats part ignores its setting  [4 failing: TopBarViewModelTests.The_settings_decide_which_parts_are_shown_and_apply_at_once]
+20. CAUGHT  music setting ignored on settings change  [1 failing: TopBarViewModelTests.The_music_setting_hides_the_chip_even_while_something_plays_and_bring]
+21. CAUGHT  music setting ignored on a new track  [1 failing: TopBarViewModelTests.The_music_setting_hides_the_chip_even_while_something_plays_and_bring]
+22. CAUGHT  music setting never read  [1 failing: TopBarViewModelTests.The_music_setting_hides_the_chip_even_while_something_plays_and_bring]
+23. CAUGHT  memory text shows the CPU value  [4 failing: TopBarViewModelTests.It_shows_what_is_already_known_the_moment_it_starts]
+24. CAUGHT  stats coming back keep the old numbers  [2 failing: TopBarViewModelTests.Numbers_from_before_the_stats_were_switched_off_do_not_come_back_as_i]
+25. CAUGHT  stats coming back never notice they came back  [2 failing: TopBarViewModelTests.Numbers_from_before_the_stats_were_switched_off_do_not_come_back_as_i]
+26. CAUGHT  newest reading ignored when stats come back  [2 failing: TopBarViewModelTests.It_shows_what_is_already_known_the_moment_it_starts]
+27. CAUGHT  dashes leave the old CPU text  [2 failing: TopBarViewModelTests.Numbers_from_before_the_stats_were_switched_off_do_not_come_back_as_i]
+28. CAUGHT  dashes leave the old memory text  [2 failing: TopBarViewModelTests.Numbers_from_before_the_stats_were_switched_off_do_not_come_back_as_i]
+29. CAUGHT  dashes leave the old memory tooltip  [2 failing: TopBarViewModelTests.Numbers_from_before_the_stats_were_switched_off_do_not_come_back_as_i]
+30. CAUGHT  dashes leave the old network text  [2 failing: TopBarViewModelTests.Numbers_from_before_the_stats_were_switched_off_do_not_come_back_as_i]
+31. CAUGHT  album art decoded again for every report  [1 failing: TopBarViewModelTests.A_picture_is_made_once_however_often_the_session_reports_the_same_tra]
+32. CAUGHT  app icon made again for every report  [1 failing: TopBarViewModelTests.A_picture_is_made_once_however_often_the_session_reports_the_same_tra]
+33. CAUGHT  icon preferred over album art  [2 failing: TopBarViewModelTests.The_chip_shows_the_album_art_and_falls_back_to_the_app_icon]
+34. CAUGHT  picture kept when playback ends  [1 failing: TopBarViewModelTests.The_chip_follows_the_track_the_pause_and_the_end_of_playback]
+35. CAUGHT  subtitle flag always on  [1 failing: TopBarViewModelTests.The_chip_follows_the_track_the_pause_and_the_end_of_playback]
+36. CAUGHT  stats applied on the sampler's thread  [2 failing: TopBarViewModelTests.Readings_show_in_the_texts_on_the_UI_thread_and_not_before]
+37. CAUGHT  music applied on the media thread  [2 failing: TopBarViewModelTests.Music_changes_wait_for_the_UI_thread_and_arrive_in_the_order_they_hap]
+38. CAUGHT  settings applied on the settings thread  [1 failing: TopBarViewModelTests.Whatever_the_window_binds_to_changes_on_the_UI_thread_only]
+39. CAUGHT  album art not frozen  [1 failing: TopBarViewModelTests.The_pictures_are_frozen_so_they_may_cross_threads]
+40. CAUGHT  app icon not frozen  [1 failing: TopBarViewModelTests.The_pictures_are_frozen_so_they_may_cross_threads]
+41. CAUGHT  bar height truncated instead of rounded  [1 failing: SettingsViewModelTests.The_top_bar_controls_write_straight_through_to_the_settings]
+42. CAUGHT  bar opacity scaled wrongly  [1 failing: SettingsViewModelTests.The_top_bar_controls_write_straight_through_to_the_settings]
+43. CAUGHT  free-island flag inverted  [2 failing: SettingsViewModelTests.The_free_island_controls_apply_only_while_the_bar_is_off]
+44. CAUGHT  free-island flag not announced  [1 failing: SettingsViewModelTests.The_free_island_controls_apply_only_while_the_bar_is_off]
+45. CAUGHT  reload misses the music switch  [2 failing: SettingsViewModelTests.The_top_bar_controls_show_the_settings_without_writing_to_them]
+46. CAUGHT  reload shows opacity as a fraction  [2 failing: SettingsViewModelTests.The_top_bar_controls_show_the_settings_without_writing_to_them]
+47. CAUGHT  reserve-space switch writes the clock switch  [1 failing: SettingsViewModelTests.The_top_bar_controls_write_straight_through_to_the_settings]
+48. CAUGHT  showing the settings writes them back  [2 failing: SettingsViewModelTests.The_top_bar_controls_show_the_settings_without_writing_to_them]
+49. CAUGHT  the gear does nothing  [1 failing: IslandViewModelTests.The_gear_asks_for_the_settings_window_once_per_press]
+50. CAUGHT  the title is never set  [1 failing: IslandViewModelTests.The_title_above_the_module_follows_the_current_module]
+51. CAUGHT  icon badge shown without art  [1 failing: MusicViewModelTests.The_apps_icon_takes_the_place_of_missing_album_art_and_becomes_a_badge]
+52. CAUGHT  icon used as art even with art  [1 failing: MusicViewModelTests.The_apps_icon_takes_the_place_of_missing_album_art_and_becomes_a_badge]
+53. CAUGHT  icon left behind when playback ends  [1 failing: MusicViewModelTests.When_playback_ends_no_icon_is_left_behind]
+caught 53, missed 0, broken mutants 0, skipped 0
+
+=== 24. Round 4: deliberate bugs in the compile rig's own inputs: does run.sh (build, warnings, DI validation) notice? (wpfcheck/mutants.py)
+ 1. CAUGHT  misspelt method of a Core type
+      gen/App/Controllers/TopBarController.cs(121,43): error CS0117: 'TopBarGeometry' does not contain a definition for 'BarHeightPxx'
+ 2. CAUGHT  missing using (Services type)
+      gen/App/Controllers/TopBarController.cs(40,22): error CS0246: The type or namespace name 'TopBarPlacementHolder' could not be found (are you missing a using directive or an assembly reference?)
+ 3. CAUGHT  service left out of the registrations
+      DI graph INVALID:
+ 4. CAUGHT  System.IO not imported in a WPF project
+      gen/App/App.xaml.cs(105,26): error CS0103: The name 'File' does not exist in the current context
+ 5. CAUGHT  window-procedure signature changed
+      gen/App/Views/TopBarWindow.xaml.cs(57,45): error CS1503: Argument 1: cannot convert from 'method group' to 'System.Windows.Interop.HwndSourceHook'
+ 6. CAUGHT  event handler with the wrong argument type
+      gen/App/Views/IslandWindow.xaml.cs(178,34): error CS1061: 'KeyEventArgs' does not contain a definition for 'Delta' and no accessible extension method 'Delta' accepting a first argument of type 'KeyEve
+ 7. CAUGHT  misspelt generated property
+      gen/App/ViewModels/TopBarViewModel.cs(170,9): error CS0103: The name 'CpuTxt' does not exist in the current context
+ 8. CAUGHT  constructor asks for an unregistered service
+      DI graph INVALID:
+ 9. CAUGHT  null assigned to a non-nullable field
+      gen/App/Controllers/TopBarController.cs(48,20): warning CS0414: The field 'TopBarController._oops' is assigned but its value is never used
+10. CAUGHT  partial-method hook with the wrong type
+      gen/App/ViewModels/SettingsViewModel.cs(159,18): error CS0759: No defining declaration found for implementing declaration of partial method 'SettingsViewModel.OnTopBarHeightChanged(int)'
+11. CAUGHT  layout call with the wrong argument kind
+      gen/App/Controls/TopBarZone.cs(90,27): error CS1503: Argument 1: cannot convert from 'System.Windows.Size' to 'System.Windows.Rect'
+12. CAUGHT  x:Name renamed in the XAML
+      gen/App/Views/TopBarWindow.xaml.cs(109,9): error CS0103: The name 'Bar' does not exist in the current context
+13. CAUGHT  misspelt member in the media service
+      mut/root/WinIsland.Services/Media/MediaSessionService.cs(144,17): error CS0117: 'MediaInfo' does not contain a definition for 'SourceIcn'
+14. CAUGHT  Core interface member renamed
+      mut/root/WinIsland.Services/Shell/TopBarPlacementHolder.cs(10,45): error CS0535: 'TopBarPlacementHolder' does not implement interface member 'ITopBarPlacement.Raisd'
+15. CAUGHT  Core type made internal (assembly boundary)
+      gen/App/Controllers/IslandController.cs(336,20): error CS0122: 'TopBarGeometry' is inaccessible due to its protection level
+16. CAUGHT  music view model flag misspelt
+      gen/Modules/Music/MusicViewModel.cs(76,9): error CS0103: The name 'ShowIconAsArtt' does not exist in the current context
+16/16 seeded mistakes caught
+
+=== 25. Round 4: the installer script after the [Messages] edits (welcome and finish pages now describe the top bar): the real Inno Setup compiler under Wine through installer/build-setup.ps1, then the whole 82-check scenario suite of round 3 against the stand-in app
+first attempt: RESULT: 36 checks passed, 46 failed  <- INVALID. The virtual display (Xvfb) the suite needs was not running; the setup file that had passed 82/82 in round 3 failed the same way ('System Error. Code: 120. Call not implemented.' right after the protected temporary directory) until the display was started. An environment fault, not a finding about the installer
+second attempt, display running: RESULT: 82 checks passed, 0 failed
+(sections run: 0; A; B; C; C2; H; D; E; F; G)
+
+=== 26. Round 4: size of the change against the previous delivery (WinIsland-source.zip of 2026-10-22)
+production files changed: 17; added: 18 (WinIsland.App 7, WinIsland.Core 6, WinIsland.Services 4, WinIsland.Modules 1); lines of C# and XAML in the five production projects: 5,608 before, about 7,700 after
+tests added or changed: TopBarCoreTests.cs, TopBarViewModelTests.cs, Support/SteppedUi.cs, Support/RacingTimeProvider.cs (new); ViewModelTests.cs, Support/Fakes.cs, Support/FakeTimeProvider.cs (changed)
+tools added: tools/bindingcheck.py, tools/xamlrefs.py
+

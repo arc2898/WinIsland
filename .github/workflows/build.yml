@@ -1,0 +1,62 @@
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      # A bad FontWeight, enum name or colour in XAML compiles fine and only fails when the view is created.
+      - name: XAML attribute values
+        shell: bash
+        run: python tools/xamlvalues.py $(find . -name '*.xaml' -not -path '*/obj/*' -not -path '*/bin/*')
+
+      # A binding that names a member its view model does not have, a StaticResource key that is missing or defined too
+      # late, a trigger aimed at an element that is not in the template: all of them compile and fail when the window opens.
+      - name: XAML bindings and references
+        shell: bash
+        run: |
+          python tools/bindingcheck.py
+          python tools/xamlrefs.py
+
+      - name: Build
+        run: dotnet build WinIsland.sln -c Release
+
+      - name: Test
+        run: dotnet test WinIsland.Tests -c Release --no-build --logger "trx;LogFileName=tests.trx"
+
+      - name: Publish (framework-dependent)
+        run: dotnet publish WinIsland.App -c Release -r win-x64 --self-contained false -o artifacts/WinIsland
+
+      - name: Publish (self-contained single file)
+        run: >
+          dotnet publish WinIsland.App -c Release -r win-x64 --self-contained true
+          -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
+          -o artifacts/WinIsland-standalone
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WinIsland-x64
+          path: artifacts/WinIsland
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WinIsland-x64-standalone
+          path: artifacts/WinIsland-standalone
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results
+          path: "**/tests.trx"
