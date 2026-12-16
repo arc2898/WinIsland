@@ -1,7 +1,13 @@
-# The dock (1.3.0)
+# The dock and the Control Center (1.4.0)
 
 WinIsland's own dock: a macOS-style dock that is a **real task manager** and that **never touches the Windows taskbar** unless
 you ask it to. It is not a Windhawk theme and does not depend on one.
+
+**What changed in 1.4.0.** 1.3.0 registered its strip with the shell without asking it first and never sent the shell its
+activate / position-changed notifications, and its optional "hide the taskbar" hid the taskbar's window, which also takes down the
+flyouts that hang off it (Wi-Fi, volume, notifications, Start). Now the dock follows the same protocol as the top bar (query,
+set, notifications), **never hides or moves the taskbar window** (the option only switches on Windows' own auto-hide), and a new
+**Control Center** stands in for the quick settings. *Repair Windows taskbar* (Settings, tray) undoes what an older build did.
 
 **Everything here was written without a Windows machine to run it on.** The pure logic (`WinIsland.Core/Dock`: grouping,
 ordering, hover timing, tile sizes, the genie warp, Stage Manager state, the park journal) has unit tests that pass, and all of the
@@ -39,14 +45,29 @@ where the taskbar is, how much room the dock reserved): send me that and I can f
 
 Left alone by default. Your options, in the tray menu:
 
-* **Hide the Windows taskbar (optional)**: sets it to auto-hide and hides its window, remembering how it was
+* **Auto-hide the Windows taskbar (optional)**: switches on Windows' own *Automatically hide the taskbar*, remembering how it was
   (`HKCU\Software\WinIsland\Restore`); put back on exit, on the next start after a crash, by `WinIsland.exe --restore-all`, and by the
-  uninstaller. Do not combine it with a Windhawk taskbar theme.
-* **Hide it yourself** with Windows' own *Automatically hide the taskbar* setting; the dock follows it.
+  uninstaller. The taskbar's window is never hidden, so its flyouts keep working (move the pointer to the screen's edge).
+* **Repair Windows taskbar** (Settings, tray): shows the taskbar's windows again and restores its auto-hide setting, if an older build left it hidden.
 * **No dock: only add effects to the Windows taskbar**: the dock is off; WinIsland only adds the lamp, live minimise and Stage Manager
   on top of the real taskbar (`TaskbarCompanion`), which is what 1.2.0 did.
 
 If you still run a Windhawk Mac-dock theme, you will see two docks: turn that mod off, or use the last option.
+
+## The Control Center
+
+Opens from the button at the right of the top bar, from the dock, from the tray menu, or with the hotkey (default Ctrl+Alt+C; change it in
+Settings). It shows what it knows at once and fills in as Windows answers, and closes when you click anywhere else.
+
+* **Wi-Fi**: switch, current network, the networks in range (signal bars, a padlock for secured ones, "Connected" / "Saved"). Click a saved
+  network to join it, a network you are on to leave it, an open network to join it, a WPA2 or WPA3 password network to get a password box.
+  Enterprise networks open Windows' own Wi-Fi settings. Done through the native WLAN API, so it does not depend on the language of Windows.
+* **Bluetooth**: switch, and the paired devices with a "Connected" mark (Windows connects devices by itself).
+* **Airplane mode**: every radio off; turning it off brings back the ones that were on.
+* **Sound**: volume and mute of the default speakers. **Brightness**: for a laptop's built-in screen (hidden on a desktop monitor).
+* **Battery**, **shortcuts** into Windows Settings (Network, Bluetooth, Sound, Display, Project), and **Lock / Sleep / Restart / Shut down /
+  Sign out** (the last three ask for a second click within four seconds).
+* Not included: Focus / Do not disturb, Night light, per-app volume, choosing the sound device, the system tray's icons.
 
 ## Known limits
 
@@ -69,10 +90,12 @@ last shown; thumbnails are drawn by DWM. The 128 MB target has **not** been meas
 
 ## Checking it (a 5-minute list)
 
+0. Click the two-switch button in the top bar: the Control Center opens; toggle Wi-Fi off and on; open the network list; Esc closes it.
 1. Start WinIsland: the dock appears above the taskbar; every pinned app has an icon (a letter tile means a lookup failed: see the report).
 2. Open Settings (a Store app): it gets a slot with its own icon and name. Open two Explorer windows: one slot, two dots.
 3. Hover that slot: the preview shows two live thumbnails. Click one.
 4. Minimise a window: the lamp flies into a tile on the right; the tile is live. Click it: it flies back.
 5. Win+D: everything minimises the normal way, and Win+D brings it back.
 6. Maximise a window: it ends right above the dock, with no empty band. If not, send the report.
-7. Tray > Exit: windows come back, the taskbar is as it was.
+7. Click the Windows taskbar's clock and the network icon: their flyouts open (the dock must never break them). If they do not, Settings > *Repair Windows taskbar*.
+8. Tray > Exit: windows come back, the taskbar is as it was.
